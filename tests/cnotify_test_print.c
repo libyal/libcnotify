@@ -22,19 +22,22 @@
 #include <common.h>
 #include <file_stream.h>
 #include <memory.h>
-#include <narrow_string.h>
 #include <types.h>
-
-#include <stdio.h>
-
-#if defined( HAVE_STDLIB_H ) || defined( WINAPI )
-#include <stdlib.h>
-#endif
 
 #if defined( HAVE_GNU_DL_DLSYM ) && defined( __GNUC__ )
 #define __USE_GNU
 #include <dlfcn.h>
 #undef __USE_GNU
+#endif
+
+#if defined( HAVE_STDARG_H ) || defined( WINAPI )
+#include <stdarg.h>
+#elif defined( HAVE_VARARGS_H )
+#include <varargs.h>
+#endif
+
+#if defined( HAVE_STDLIB_H ) || defined( WINAPI )
+#include <stdlib.h>
 #endif
 
 #if defined( HAVE_GNU_DL_DLSYM ) && defined( __GNUC__ ) && !defined( __clang__ ) && !defined( __CYGWIN__ )
@@ -54,8 +57,8 @@ static int (*cnotify_test_real_vfprintf)(FILE *, const char *, va_list) = NULL;
 
 int cnotify_test_vfprintf_attempts_before_fail                          = -1;
 
-/* Custom vfprintf for testing memory error cases
- * Returns a pointer to newly allocated data or NULL
+/* Custom vfprintf for testing error cases
+ * Returns the number of printed characters if successful or -1 on error
  */
 int vfprintf(
      FILE *stream,
@@ -138,15 +141,17 @@ int cnotify_test_compare_stream(
 	 result,
 	 0 );
 
-	memory_set(
-	 buffer,
-	 0,
-	 512 );
-
+	if( memory_set(
+	     buffer,
+	     0,
+	     512 ) == NULL )
+	{
+		goto on_error;
+	}
 	read_count = fread(
 	              buffer,
-		      1,
-		      expected_data_size,
+	              1,
+	              expected_data_size,
 	              stream );
 
 	CNOTIFY_TEST_ASSERT_EQUAL_SSIZE(
@@ -167,7 +172,7 @@ int cnotify_test_compare_stream(
 	clearerr(
 	 stream );
 
-	result = narrow_string_compare(
+	result = memory_compare(
 	          buffer,
 	          expected_data,
 	          expected_data_size );
@@ -240,7 +245,7 @@ int cnotify_test_printf(
 #if defined( HAVE_CNOTIFY_TEST_FUNCTION_HOOK )
 	/* Test libcnotify_printf with vfprintf failing
 	 */
-	cnotify_test_vfprintf_attempts_before_fail = 1;
+	cnotify_test_vfprintf_attempts_before_fail = 0;
 
 	print_count = libcnotify_printf(
 	               "Test" );
@@ -366,6 +371,78 @@ int cnotify_test_print_data_as_character(
 	 1 );
 
 	print_count = libcnotify_print_data_as_character(
+	               (uint8_t) 0x0a );
+
+	CNOTIFY_TEST_ASSERT_EQUAL_INT(
+	 "print_count",
+	 print_count,
+	 1 );
+
+	result = cnotify_test_compare_stream(
+	          stream,
+	          ".",
+	          1 );
+
+	CNOTIFY_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	print_count = libcnotify_print_data_as_character(
+	               (uint8_t) 0x20 );
+
+	CNOTIFY_TEST_ASSERT_EQUAL_INT(
+	 "print_count",
+	 print_count,
+	 1 );
+
+	result = cnotify_test_compare_stream(
+	          stream,
+	          " ",
+	          1 );
+
+	CNOTIFY_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	print_count = libcnotify_print_data_as_character(
+	               (uint8_t) 0x7e );
+
+	CNOTIFY_TEST_ASSERT_EQUAL_INT(
+	 "print_count",
+	 print_count,
+	 1 );
+
+	result = cnotify_test_compare_stream(
+	          stream,
+	          "~",
+	          1 );
+
+	CNOTIFY_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	print_count = libcnotify_print_data_as_character(
+	               (uint8_t) 0x7f );
+
+	CNOTIFY_TEST_ASSERT_EQUAL_INT(
+	 "print_count",
+	 print_count,
+	 1 );
+
+	result = cnotify_test_compare_stream(
+	          stream,
+	          ".",
+	          1 );
+
+	CNOTIFY_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	print_count = libcnotify_print_data_as_character(
 	               (uint8_t) 0x8c );
 
 	CNOTIFY_TEST_ASSERT_EQUAL_INT(
@@ -386,12 +463,28 @@ int cnotify_test_print_data_as_character(
 	/* Test error cases
 	 */
 #if defined( HAVE_CNOTIFY_TEST_FUNCTION_HOOK )
-	/* Test libcnotify_printf with vfprintf failing
+	/* Test libcnotify_print_data_as_character with vfprintf failing
 	 */
-	cnotify_test_vfprintf_attempts_before_fail = 1;
+	cnotify_test_vfprintf_attempts_before_fail = 0;
 
 	print_count = libcnotify_print_data_as_character(
 	               (uint8_t) 'A' );
+
+	if( cnotify_test_vfprintf_attempts_before_fail != -1 )
+	{
+		cnotify_test_vfprintf_attempts_before_fail = -1;
+	}
+	else
+	{
+		CNOTIFY_TEST_ASSERT_EQUAL_INT(
+		 "print_count",
+		 print_count,
+		 -1 );
+	}
+	cnotify_test_vfprintf_attempts_before_fail = 0;
+
+	print_count = libcnotify_print_data_as_character(
+	               (uint8_t) 0x8c );
 
 	if( cnotify_test_vfprintf_attempts_before_fail != -1 )
 	{
@@ -1122,19 +1215,130 @@ int cnotify_test_print_data(
 		 print_count,
 		 -1 );
 	}
+	result = fseek(
+	          stream,
+	          0,
+	          SEEK_SET );
+
+	CNOTIFY_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 0 );
+
+	clearerr(
+	 stream );
 #endif /* defined( HAVE_CNOTIFY_TEST_FUNCTION_HOOK ) */
+
+	/* Test zero-size data
+	 */
+	print_count = libcnotify_print_data(
+	               NULL,
+	               0,
+	               0 );
+
+	CNOTIFY_TEST_ASSERT_EQUAL_INT(
+	 "print_count",
+	 print_count,
+	 1 );
+
+	result = cnotify_test_compare_stream(
+	          stream,
+	          "\n",
+	          1 );
+
+	CNOTIFY_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	print_count = libcnotify_print_data(
+	               data,
+	               0,
+	               0 );
+
+	CNOTIFY_TEST_ASSERT_EQUAL_INT(
+	 "print_count",
+	 print_count,
+	 1 );
+
+	result = cnotify_test_compare_stream(
+	          stream,
+	          "\n",
+	          1 );
+
+	CNOTIFY_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	/* Test with grouping on small buffer (< 32 bytes)
+	 */
+	print_count = libcnotify_print_data(
+	               data,
+	               16,
+	               LIBCNOTIFY_PRINT_DATA_FLAG_GROUP_DATA );
+
+	CNOTIFY_TEST_ASSERT_EQUAL_INT(
+	 "print_count",
+	 print_count,
+	 80 );
+
+	result = cnotify_test_compare_stream(
+	          stream,
+	          "00000000: 00 02 04 06 08 0a 0c 0e  10 12 14 16 18 1a 1c 1e   ........ ........\n\n",
+	          80 );
+
+	CNOTIFY_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	/* Test with grouping on non-repeating data
+	 */
+	print_count = libcnotify_print_data(
+	               data,
+	               60,
+	               LIBCNOTIFY_PRINT_DATA_FLAG_GROUP_DATA );
+
+	CNOTIFY_TEST_ASSERT_EQUAL_INT(
+	 "print_count",
+	 print_count,
+	 expected_buffer_length );
+
+	result = cnotify_test_compare_stream(
+	          stream,
+	          expected_buffer,
+	          expected_buffer_length );
+
+	CNOTIFY_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
 
 	/* Test with grouping
 	 */
-	memory_set(
-	 data,
-	 'X',
-	 108 );
+	if( memory_set(
+	     data,
+	     'X',
+	     108 ) == NULL )
+	{
+		goto on_error;
+	}
+	if( memory_set(
+	     &( data[ 108 ] ),
+	     'Y',
+	     120 - 108 ) == NULL )
+	{
+		goto on_error;
+	}
+	expected_buffer = \
+		"00000000: 58 58 58 58 58 58 58 58  58 58 58 58 58 58 58 58   XXXXXXXX XXXXXXXX\n" \
+		"...\n" \
+		"00000050: 58 58 58 58 58 58 58 58  58 58 58 58 58 58 58 58   XXXXXXXX XXXXXXXX\n" \
+		"00000060: 58 58 58 58 58 58 58 58  58 58 58 58 59 59 59 59   XXXXXXXX XXXXYYYY\n" \
+		"00000070: 59 59 59 59 59 59 59 59                            YYYYYYYY\n\n";
 
-	memory_set(
-	 &( data[ 108 ] ),
-	 'Y',
-	 120 - 108 );
+	expected_buffer_length = 312;
 
 	print_count = libcnotify_print_data(
 	               data,
@@ -1144,12 +1348,42 @@ int cnotify_test_print_data(
 	CNOTIFY_TEST_ASSERT_EQUAL_INT(
 	 "print_count",
 	 print_count,
-	 312 );
+	 expected_buffer_length );
+
+	result = cnotify_test_compare_stream(
+	          stream,
+	          expected_buffer,
+	          expected_buffer_length );
+
+	CNOTIFY_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
 
 	/* Test error cases
 	 */
 #if defined( HAVE_CNOTIFY_TEST_FUNCTION_HOOK )
-	/* Test libcnotify_printf with vfprintf failing
+	/* Test libcnotify_print_data with vfprintf failing on grouped indicator
+	 */
+	cnotify_test_vfprintf_attempts_before_fail = 37;
+
+	print_count = libcnotify_print_data(
+	               data,
+	               120,
+	               LIBCNOTIFY_PRINT_DATA_FLAG_GROUP_DATA );
+
+	if( cnotify_test_vfprintf_attempts_before_fail != -1 )
+	{
+		cnotify_test_vfprintf_attempts_before_fail = -1;
+	}
+	else
+	{
+		CNOTIFY_TEST_ASSERT_EQUAL_INT(
+		 "print_count",
+		 print_count,
+		 -1 );
+	}
+	/* Test libcnotify_print_data with vfprintf failing on first row
 	 */
 	cnotify_test_vfprintf_attempts_before_fail = 1;
 
@@ -1298,6 +1532,16 @@ int cnotify_test_print_error_backtrace(
 	 "result",
 	 result,
 	 1 );
+
+	/* Test error cases
+	 */
+	print_count = libcnotify_print_error_backtrace(
+	               NULL );
+
+	CNOTIFY_TEST_ASSERT_EQUAL_INT(
+	 "print_count",
+	 print_count,
+	 -1 );
 
 	/* Test print without stream
 	 */

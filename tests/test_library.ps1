@@ -1,6 +1,6 @@
 # Tests library functions and types.
 
-$LibraryTests = "print stream support"
+$LibraryTests = "print stream support verbose"
 $LibraryTestsWithInput = ""
 $OptionSets = "" -split " "
 

@@ -24,6 +24,16 @@
 #include <memory.h>
 #include <types.h>
 
+#if defined( HAVE_GNU_DL_DLSYM ) && defined( __GNUC__ )
+#define __USE_GNU
+#include <dlfcn.h>
+#undef __USE_GNU
+#endif
+
+#if defined( HAVE_ERRNO_H ) || defined( WINAPI )
+#include <errno.h>
+#endif
+
 #if defined( HAVE_FCNTL_H ) || defined( WINAPI )
 #include <fcntl.h>
 #endif
@@ -40,12 +50,6 @@
 #include <unistd.h>
 #endif
 
-#if defined( HAVE_GNU_DL_DLSYM ) && defined( __GNUC__ )
-#define __USE_GNU
-#include <dlfcn.h>
-#undef __USE_GNU
-#endif
-
 #if defined( HAVE_GNU_DL_DLSYM ) && defined( __GNUC__ ) && !defined( __clang__ ) && !defined( __CYGWIN__ )
 #define HAVE_CNOTIFY_TEST_FUNCTION_HOOK	1
 #endif
@@ -59,9 +63,10 @@
 
 static FILE *(*cnotify_test_real_fopen)(const char *, const char *) = NULL;
 int cnotify_test_fopen_attempts_before_fail                         = -1;
+int cnotify_test_fopen_fail_errno                                   = 0;
 
-/* Custom fopen for testing memory error cases
- * Returns a pointer to newly allocated data or NULL
+/* Custom fopen for testing error cases
+ * Returns a file stream pointer if successful or NULL on error
  */
 FILE *fopen(
        const char *path,
@@ -74,11 +79,22 @@ FILE *fopen(
 		cnotify_test_real_fopen = dlsym(
 		                           RTLD_NEXT,
 		                           "fopen" );
+
+		if( cnotify_test_real_fopen == NULL )
+		{
+			return( NULL );
+		}
 	}
 	if( cnotify_test_fopen_attempts_before_fail == 0 )
 	{
 		cnotify_test_fopen_attempts_before_fail = -1;
 
+		if( cnotify_test_fopen_fail_errno != 0 )
+		{
+			errno = cnotify_test_fopen_fail_errno;
+
+			cnotify_test_fopen_fail_errno = 0;
+		}
 		return( NULL );
 	}
 	else if( cnotify_test_fopen_attempts_before_fail > 0 )
@@ -95,19 +111,24 @@ FILE *fopen(
 static int (*cnotify_test_real_fclose)(FILE *) = NULL;
 int cnotify_test_fclose_attempts_before_fail   = -1;
 
-/* Custom fclose for testing memory error cases
- * Returns a pointer to newly allocated data or NULL
+/* Custom fclose for testing error cases
+ * Returns 0 if successful or -1 on error
  */
 int fclose(
      FILE *stream )
 {
-	int print_count = 0;
+	int result = 0;
 
 	if( cnotify_test_real_fclose == NULL )
 	{
 		cnotify_test_real_fclose = dlsym(
 		                            RTLD_NEXT,
 		                            "fclose" );
+
+		if( cnotify_test_real_fclose == NULL )
+		{
+			return( -1 );
+		}
 	}
 	if( cnotify_test_fclose_attempts_before_fail == 0 )
 	{
@@ -119,10 +140,10 @@ int fclose(
 	{
 		cnotify_test_fclose_attempts_before_fail--;
 	}
-	print_count = cnotify_test_real_fclose(
-	               stream );
+	result = cnotify_test_real_fclose(
+	          stream );
 
-	return( print_count );
+	return( result );
 }
 
 #endif /* defined( HAVE_CNOTIFY_TEST_FUNCTION_HOOK ) */
@@ -169,7 +190,8 @@ int cnotify_test_stream_set(
 	 "result",
 	 result,
 	 0 );
-#endif
+#endif /* defined( _MSC_VER ) || defined( __MINGW32__ ) */
+
 	/* Test set of stderr
 	 */
 	result = libcnotify_stream_set(
@@ -252,6 +274,16 @@ int cnotify_test_stream_set(
 		 "error",
 		 error );
 
+		result = libcerror_error_matches(
+		          error,
+		          LIBCERROR_ERROR_DOMAIN_IO,
+		          LIBCERROR_IO_ERROR_CLOSE_FAILED );
+
+		CNOTIFY_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 1 );
+
 		libcerror_error_free(
 		 &error );
 	}
@@ -271,6 +303,14 @@ int cnotify_test_stream_set(
 	 "error",
 	 error );
 
+#if defined( _MSC_VER ) || defined( __MINGW32__ )
+	_unlink(
+	 filename );
+#elif defined( HAVE_UNLINK )
+	unlink(
+	 filename );
+#endif
+
 	return( 1 );
 
 on_error:
@@ -279,6 +319,13 @@ on_error:
 		libcerror_error_free(
 		 &error );
 	}
+#if defined( _MSC_VER ) || defined( __MINGW32__ )
+	_unlink(
+	 filename );
+#elif defined( HAVE_UNLINK )
+	unlink(
+	 filename );
+#endif
 	return( 0 );
 }
 
@@ -324,7 +371,8 @@ int cnotify_test_stream_open(
 	 "result",
 	 result,
 	 0 );
-#endif
+#endif /* defined( _MSC_VER ) || defined( __MINGW32__ ) */
+
 	/* Test open
 	 */
 	result = libcnotify_stream_open(
@@ -370,6 +418,16 @@ int cnotify_test_stream_open(
 	 "error",
 	 error );
 
+	result = libcerror_error_matches(
+	          error,
+	          LIBCERROR_ERROR_DOMAIN_ARGUMENTS,
+	          LIBCERROR_ARGUMENT_ERROR_INVALID_VALUE );
+
+	CNOTIFY_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
 	libcerror_error_free(
 	 &error );
 
@@ -397,16 +455,23 @@ int cnotify_test_stream_open(
 		 "error",
 		 error );
 
+		result = libcerror_error_matches(
+		          error,
+		          LIBCERROR_ERROR_DOMAIN_IO,
+		          LIBCERROR_IO_ERROR_CLOSE_FAILED );
+
+		CNOTIFY_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 1 );
+
 		libcerror_error_free(
 		 &error );
 	}
-
-#endif /* defined( HAVE_CNOTIFY_TEST_FUNCTION_HOOK ) */
-
-#if defined( HAVE_CNOTIFY_TEST_FUNCTION_HOOK )
-	/* Test libcnotify_stream_open with fopen failing
+	/* Test libcnotify_stream_open with fopen failing with EACCES
 	 */
 	cnotify_test_fopen_attempts_before_fail = 0;
+	cnotify_test_fopen_fail_errno           = EACCES;
 
 	result = libcnotify_stream_open(
 	          filename,
@@ -415,6 +480,7 @@ int cnotify_test_stream_open(
 	if( cnotify_test_fopen_attempts_before_fail != -1 )
 	{
 		cnotify_test_fopen_attempts_before_fail = -1;
+		cnotify_test_fopen_fail_errno           = 0;
 	}
 	else
 	{
@@ -427,12 +493,95 @@ int cnotify_test_stream_open(
 		 "error",
 		 error );
 
+		result = libcerror_error_matches(
+		          error,
+		          LIBCERROR_ERROR_DOMAIN_IO,
+		          LIBCERROR_IO_ERROR_ACCESS_DENIED );
+
+		CNOTIFY_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 1 );
+
 		libcerror_error_free(
 		 &error );
 	}
+	/* Test libcnotify_stream_open with fopen failing with ENOENT
+	 */
+	cnotify_test_fopen_attempts_before_fail = 0;
+	cnotify_test_fopen_fail_errno           = ENOENT;
 
-/* TODO test fail with different errno values */
+	result = libcnotify_stream_open(
+	          filename,
+	          &error );
 
+	if( cnotify_test_fopen_attempts_before_fail != -1 )
+	{
+		cnotify_test_fopen_attempts_before_fail = -1;
+		cnotify_test_fopen_fail_errno           = 0;
+	}
+	else
+	{
+		CNOTIFY_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 -1 );
+
+		CNOTIFY_TEST_ASSERT_IS_NOT_NULL(
+		 "error",
+		 error );
+
+		result = libcerror_error_matches(
+		          error,
+		          LIBCERROR_ERROR_DOMAIN_IO,
+		          LIBCERROR_IO_ERROR_INVALID_RESOURCE );
+
+		CNOTIFY_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 1 );
+
+		libcerror_error_free(
+		 &error );
+	}
+	/* Test libcnotify_stream_open with fopen failing with EIO
+	 */
+	cnotify_test_fopen_attempts_before_fail = 0;
+	cnotify_test_fopen_fail_errno           = EIO;
+
+	result = libcnotify_stream_open(
+	          filename,
+	          &error );
+
+	if( cnotify_test_fopen_attempts_before_fail != -1 )
+	{
+		cnotify_test_fopen_attempts_before_fail = -1;
+		cnotify_test_fopen_fail_errno           = 0;
+	}
+	else
+	{
+		CNOTIFY_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 -1 );
+
+		CNOTIFY_TEST_ASSERT_IS_NOT_NULL(
+		 "error",
+		 error );
+
+		result = libcerror_error_matches(
+		          error,
+		          LIBCERROR_ERROR_DOMAIN_IO,
+		          LIBCERROR_IO_ERROR_OPEN_FAILED );
+
+		CNOTIFY_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 1 );
+
+		libcerror_error_free(
+		 &error );
+	}
 #endif /* defined( HAVE_CNOTIFY_TEST_FUNCTION_HOOK ) */
 
 	/* Clean up
@@ -449,6 +598,14 @@ int cnotify_test_stream_open(
 	 "error",
 	 error );
 
+#if defined( _MSC_VER ) || defined( __MINGW32__ )
+	_unlink(
+	 filename );
+#elif defined( HAVE_UNLINK )
+	unlink(
+	 filename );
+#endif
+
 	return( 1 );
 
 on_error:
@@ -457,6 +614,13 @@ on_error:
 		libcerror_error_free(
 		 &error );
 	}
+#if defined( _MSC_VER ) || defined( __MINGW32__ )
+	_unlink(
+	 filename );
+#elif defined( HAVE_UNLINK )
+	unlink(
+	 filename );
+#endif
 	return( 0 );
 }
 
@@ -502,8 +666,9 @@ int cnotify_test_stream_close(
 	 "result",
 	 result,
 	 0 );
-#endif
-	/* Test close after open
+#endif /* defined( _MSC_VER ) || defined( __MINGW32__ ) */
+
+	/* Test close without open
 	 */
 	result = libcnotify_stream_close(
 	          &error );
@@ -582,10 +747,42 @@ int cnotify_test_stream_close(
 		 "error",
 		 error );
 
+		result = libcerror_error_matches(
+		          error,
+		          LIBCERROR_ERROR_DOMAIN_IO,
+		          LIBCERROR_IO_ERROR_CLOSE_FAILED );
+
+		CNOTIFY_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 1 );
+
 		libcerror_error_free(
 		 &error );
 	}
 #endif /* defined( HAVE_CNOTIFY_TEST_FUNCTION_HOOK ) */
+
+	/* Clean up
+	 */
+	result = libcnotify_stream_close(
+	          &error );
+
+	CNOTIFY_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 0 );
+
+	CNOTIFY_TEST_ASSERT_IS_NULL(
+	 "error",
+	 error );
+
+#if defined( _MSC_VER ) || defined( __MINGW32__ )
+	_unlink(
+	 filename );
+#elif defined( HAVE_UNLINK )
+	unlink(
+	 filename );
+#endif
 
 	return( 1 );
 
@@ -595,6 +792,13 @@ on_error:
 		libcerror_error_free(
 		 &error );
 	}
+#if defined( _MSC_VER ) || defined( __MINGW32__ )
+	_unlink(
+	 filename );
+#elif defined( HAVE_UNLINK )
+	unlink(
+	 filename );
+#endif
 	return( 0 );
 }
 

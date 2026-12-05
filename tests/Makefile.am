@@ -13,7 +13,8 @@ check_AUTOTESTS = \
 check_PROGRAMS = \
 	cnotify_test_print \
 	cnotify_test_stream \
-	cnotify_test_support
+	cnotify_test_support \
+	cnotify_test_verbose
 
 cnotify_test_print_SOURCES = \
 	cnotify_test_libcerror.h \
@@ -45,6 +46,17 @@ cnotify_test_support_SOURCES = \
 	cnotify_test_unused.h
 
 cnotify_test_support_LDADD = \
+	../libcnotify/libcnotify.la \
+	@LIBCERROR_LIBADD@
+
+cnotify_test_verbose_SOURCES = \
+	cnotify_test_libcerror.h \
+	cnotify_test_libcnotify.h \
+	cnotify_test_macros.h \
+	cnotify_test_unused.h \
+	cnotify_test_verbose.c
+
+cnotify_test_verbose_LDADD = \
 	../libcnotify/libcnotify.la \
 	@LIBCERROR_LIBADD@
 

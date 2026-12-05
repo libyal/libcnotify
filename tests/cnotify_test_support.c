@@ -43,6 +43,10 @@ int cnotify_test_get_version(
 
 	version_string = libcnotify_get_version();
 
+	CNOTIFY_TEST_ASSERT_IS_NOT_NULL(
+	 "version_string",
+	 version_string );
+
 	result = narrow_string_compare(
 	          version_string,
 	          LIBCNOTIFY_VERSION_STRING,

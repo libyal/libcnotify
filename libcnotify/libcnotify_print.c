@@ -32,6 +32,8 @@
 #error Missing headers stdarg.h and varargs.h
 #endif
 
+#include <stdio.h>
+
 #include "libcnotify_definitions.h"
 #include "libcnotify_libcerror.h"
 #include "libcnotify_print.h"
@@ -53,7 +55,7 @@
 #define VAEND( argument_list ) \
 	va_end( argument_list ); }
 
-#endif
+#endif /* defined( HAVE_STDARG_H ) || defined( WINAPI ) */
 
 /* Print a formatted string on the notify stream
  * Returns the number of printed characters if successful or -1 on error
@@ -76,10 +78,10 @@ int VARARGS(
 	 char *,
 	 format );
 
-	print_count = vfprintf(
-		       libcnotify_stream,
-		       format,
-		       argument_list );
+	print_count = file_stream_vfprintf(
+	               libcnotify_stream,
+	               format,
+	               argument_list );
 
 	VAEND(
 	 argument_list );
@@ -283,7 +285,7 @@ int libcnotify_print_data(
 				if( in_group == 0 )
 				{
 					print_count = libcnotify_printf(
-						       "...\n" );
+					               "...\n" );
 
 					if( print_count <= -1 )
 					{
@@ -302,8 +304,8 @@ int libcnotify_print_data(
 		if( data_offset % 16 == 0 )
 		{
 			print_count = libcnotify_printf(
-				       "%.8" PRIzx ": ",
-				       data_offset );
+			               "%.8" PRIzx ": ",
+			               data_offset );
 
 			if( print_count <= -1 )
 			{
@@ -323,7 +325,7 @@ int libcnotify_print_data(
 		total_print_count += print_count;
 
 		print_count = libcnotify_printf(
-			       "  " );
+		               "  " );
 
 		if( print_count <= -1 )
 		{
@@ -354,7 +356,7 @@ int libcnotify_print_data(
 		data_offset += 16;
 	}
 	print_count = libcnotify_printf(
-		       "\n" );
+	               "\n" );
 
 	if( print_count <= -1 )
 	{

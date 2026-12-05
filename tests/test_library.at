@@ -31,4 +31,4 @@ SETUP_HELPER_FUNCTIONS
 
 RUN_TEST_BINARIES(
   [SKIP_LIBRARY_TESTS],
-  [print stream support])
+  [print stream support verbose])

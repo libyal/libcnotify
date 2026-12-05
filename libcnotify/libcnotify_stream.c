@@ -56,7 +56,7 @@ int libcnotify_stream_set(
 			libcerror_error_set(
 			 error,
 			 LIBCERROR_ERROR_DOMAIN_IO,
-			 LIBCERROR_IO_ERROR_OPEN_FAILED,
+			 LIBCERROR_IO_ERROR_CLOSE_FAILED,
 			 "%s: unable to close notify stream.",
 			 function );
 
@@ -97,7 +97,7 @@ int libcnotify_stream_open(
 			libcerror_error_set(
 			 error,
 			 LIBCERROR_ERROR_DOMAIN_IO,
-			 LIBCERROR_IO_ERROR_OPEN_FAILED,
+			 LIBCERROR_IO_ERROR_CLOSE_FAILED,
 			 "%s: unable to close notify stream.",
 			 function );
 
@@ -105,8 +105,8 @@ int libcnotify_stream_open(
 		}
 	}
 	libcnotify_stream = file_stream_open(
-	                    filename,
-	                    FILE_STREAM_OPEN_APPEND );
+	                     filename,
+	                     FILE_STREAM_OPEN_APPEND );
 
 	if( libcnotify_stream == NULL )
 	{
@@ -168,7 +168,7 @@ int libcnotify_stream_close(
 			libcerror_error_set(
 			 error,
 			 LIBCERROR_ERROR_DOMAIN_IO,
-			 LIBCERROR_IO_ERROR_OPEN_FAILED,
+			 LIBCERROR_IO_ERROR_CLOSE_FAILED,
 			 "%s: unable to close stream.",
 			 function );
 
