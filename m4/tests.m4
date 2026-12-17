@@ -1,6 +1,6 @@
 dnl Functions for testing
 dnl
-dnl Version: 20261129
+dnl Version: 20261201
 
 dnl Function to check if pthread_rwlock_unlock can be hooked for testing
 AC_DEFUN([AX_TESTS_CHECK_CAN_HOOK_PTHREAD_RWLOCK_UNLOCK],
@@ -44,6 +44,86 @@ if( pthread_rwlock_destroy( &rwlock ) != 0 ) { return 4; }]] )],
       [HAVE_PTHREAD_RWLOCK_UNLOCK_HOOK],
       [1],
       [Define to 1 whether pthread_rwlock_unlock can be hooked for testing.])
+    ])
+  ])
+
+dnl Function to check if shared library functions can be hooked for testing
+AC_DEFUN([AX_TESTS_CHECK_CAN_HOOK_SHARED_LIBRARY_FUNCTIONS],
+  [AC_REQUIRE([AC_PROG_CC])
+
+  AC_MSG_CHECKING([whether shared library functions can be hooked for testing])
+
+  ac_cv_have_shared_library_function_hook=no
+
+  AS_IF(
+    [test "x$enable_shared" = xyes && test "x$lt_cv_prog_gnu_ld" = xyes && test "x$ac_cv_lib_dl_dlsym" = xyes],
+    [cat << _ACEOF > conftest_callee.c
+int conftest_callee( void );
+int conftest_callee( void )
+{
+	return( 1 );
+}
+_ACEOF
+    cat << _ACEOF > conftest_caller.c
+extern int conftest_callee( void );
+int conftest_caller( void );
+int conftest_caller( void )
+{
+	return( conftest_callee() );
+}
+_ACEOF
+    AS_IF(
+      [$CC $CPPFLAGS $CFLAGS -fPIC -DPIC -c conftest_callee.c -o conftest_callee.o >&AS_MESSAGE_LOG_FD 2>&1 && \
+       $CC $CPPFLAGS $CFLAGS -fPIC -DPIC -c conftest_caller.c -o conftest_caller.o >&AS_MESSAGE_LOG_FD 2>&1 && \
+       $CC $CFLAGS -shared $LDFLAGS -o libconftest.so conftest_callee.o conftest_caller.o >&AS_MESSAGE_LOG_FD 2>&1],
+      [BACKUP_LIBS="$LIBS"
+      LIBS="-L. -Wl,-rpath,. -lconftest -ldl $LIBS"
+      AC_LANG_PUSH(C)
+
+      AC_RUN_IFELSE(
+        [AC_LANG_PROGRAM(
+          [[#if !defined( __USE_GNU )
+#define __USE_GNU
+#define CONFTEST_DEFINITION_GNU
+#endif
+#include <dlfcn.h>
+#if defined( CONFTEST_DEFINITION_GNU )
+#undef __USE_GNU
+#undef CONFTEST_DEFINITION_GNU
+#endif
+#include <stddef.h>
+extern int conftest_caller( void );
+int conftest_callee( void );
+static int conftest_hook_called = 0;
+int conftest_callee( void )
+{
+	int (*real_callee)( void ) = dlsym( RTLD_NEXT, "conftest_callee" );
+	conftest_hook_called = 1;
+	if( real_callee == NULL ) { return( 0 ); }
+	return( real_callee() + 1 );
+}]],
+          [[if( conftest_caller() != 2 ) { return( 1 ); }
+if( conftest_hook_called != 1 ) { return( 2 ); }]] )],
+        [ac_cv_have_shared_library_function_hook=yes],
+        [ac_cv_have_shared_library_function_hook=no],
+        [ac_cv_have_shared_library_function_hook=undetermined])
+
+      AC_LANG_POP(C)
+      LIBS="$BACKUP_LIBS"
+      ])
+
+    rm -f conftest_callee.c conftest_callee.o conftest_caller.c conftest_caller.o libconftest.so
+    ])
+
+  AC_MSG_RESULT(
+    [$ac_cv_have_shared_library_function_hook])
+
+  AS_IF(
+    [test "x$ac_cv_have_shared_library_function_hook" = xyes],
+    [AC_DEFINE(
+      [HAVE_SHARED_LIBRARY_FUNCTION_HOOK],
+      [1],
+      [Define to 1 whether shared library functions can be hooked for testing.])
     ])
   ])
 
@@ -123,10 +203,10 @@ AC_DEFUN([AX_TESTS_CHECK_LIBASAN],
   AC_RUN_IFELSE(
     [AC_LANG_PROGRAM(
       [[#include <stdlib.h>]],
-      [[char *array = (char *) malloc(10 * sizeof(char));
-if (array == NULL) { return 0; }
-array[10] = 42;
-free(array);]] )],
+      [[char *array = (char *) malloc( 10 * sizeof( char ) );
+if( array == NULL ) { return( 0 ); }
+array[ 10 ] = 42;
+free( array );]] )],
       [ac_cv_have_asan=no],
       [ac_cv_have_asan=yes],
       [ac_cv_have_asan=undetermined])
@@ -156,12 +236,12 @@ AC_DEFUN([AX_TESTS_CHECK_LIBUBSAN],
 
   AC_LINK_IFELSE(
     [AC_LANG_PROGRAM(
-      [[#include <stdio.h>]]
+      [[#include <stdio.h>]],
       [[int shift = 1;
 int negative = -5;
-int result = (negative << shift);]] )],
-    [ac_cv_have_ubsan=no],
-    [ac_cv_have_ubsan=yes])
+int result = ( negative << shift );]] )],
+    [ac_cv_have_ubsan=yes],
+    [ac_cv_have_ubsan=no])
 
   AC_LANG_POP(C)
 
@@ -266,7 +346,20 @@ AC_DEFUN([AX_TESTS_CHECK_LOCAL],
       [Define to 1 if dlsym function is available in GNU dl.])
     ])
 
+  AS_IF(
+    [test "x$enable_shared" != xyes && test "x$lt_cv_prog_gnu_ld" = xyes],
+    [AC_DEFINE(
+      [HAVE_GNU_LD_WRAP],
+      [1],
+      [Define to 1 if GNU ld --wrap option can be used for static library tests.])
+    ])
+
+  AM_CONDITIONAL(
+    [HAVE_GNU_LD_WRAP],
+    [test "x$enable_shared" != xyes && test "x$lt_cv_prog_gnu_ld" = xyes])
+
   AX_TESTS_CHECK_CAN_HOOK_PTHREAD_RWLOCK_UNLOCK
+  AX_TESTS_CHECK_CAN_HOOK_SHARED_LIBRARY_FUNCTIONS
   AX_TESTS_CHECK_FILE_SYSTEM_IS_CASE_INSENSITIVE
 
   dnl Check for programs used in test_macros.at
